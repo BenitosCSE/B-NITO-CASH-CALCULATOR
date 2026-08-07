@@ -1,0 +1,6 @@
+{
+  "name": "Expense Tracker Benito",
+  "description": "PWA для обліку особистих витрат, планування бюджету на основі робочих годин та аналізу нераціональних витрат",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
