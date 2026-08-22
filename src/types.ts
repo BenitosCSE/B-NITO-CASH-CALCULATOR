@@ -58,10 +58,17 @@ export interface DailyWorkLogEntry {
   sickLeave: boolean;
   sickLeavePercent?: number; // e.g., 50, 80 or 100%
   absenceHours?: number; // hours away during shift
-  tripKm?: number; // trip distance in km
+  tripKm?: number; // trip distance in km (S_total)
   tripHours?: number; // trip duration in hours
+  tripMinutes?: number; // trip duration in minutes (T)
   tripDays?: number; // trip duration in days
   tripNote?: string; // purpose / notes for accounting
+  tripCompensationCalculated?: number; // C_total
+  tripBreakdown?: {
+    cTime: number; // Компенсація робочого часу з ризиком
+    cFuel: number; // Компенсація пального
+    cWear: number; // Компенсація зносу та амортизації
+  };
 }
 
 export interface UserSettings {
@@ -82,6 +89,18 @@ export interface UserSettings {
   tripDailyAllowance?: number; // добові за відрядження грн/день
   amortizationRatePerKm?: number; // default e.g. 5.0 UAH/km
   defaultAmortizationTimeCompensation?: boolean; // compensate hourly rate during trip
+
+  // Налаштування розрахунку витрат на службове авто (за методикою)
+  vehicleValue?: number; // V: вартість ТЗ (грн), наприклад 200000
+  vehicleResourceKm?: number; // R: ресурс авто до капремонту (км), наприклад 250000
+  vehicleStartWearKm?: number; // S_start: еквівалент зносу холодного пуску (км), default 10
+  vehicleFuelConsumption?: number; // N: витрата пального у міському циклі (л/100 км), default 9.0
+  vehicleColdKm?: number; // S_cold: ліміт дистанції прогріву (км), default 3
+  vehicleColdCoeff?: number; // K_cold: коефіцієнт холодного пуску, default 1.5
+  vehicleGasPrice?: number; // P_benz: вартість 1л бензину (грн), default 58.0
+  vehicleFuelPrice?: number; // P_norm: вартість 1л штатного пального газ/бензин (грн), default 58.0
+  vehicleRiskCoeff?: number; // K_risk: коефіцієнт підвищеної небезпеки та суміщення, default 1.5
+
   enableNotifications: boolean;
   eveningReminderTime?: string; // e.g., "21:00"
   lastBackupDate?: string;

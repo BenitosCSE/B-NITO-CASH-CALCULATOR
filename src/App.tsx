@@ -267,6 +267,7 @@ export default function App() {
             transactions={transactions}
             categories={categories}
             settings={settings}
+            plannedPurchases={plannedPurchases}
             onOpenAddModal={() => {
               setEditingTx(null);
               setIsAddModalOpen(true);
@@ -277,6 +278,10 @@ export default function App() {
             }}
             onDeleteTransaction={handleDeleteTransaction}
             onNavigateToTab={(tab) => setActiveTab(tab as ActiveTab)}
+            onSaveSettings={handleSaveSettings}
+            onSavePlannedPurchase={handleSavePlannedPurchase}
+            onDeletePlannedPurchase={handleDeletePlannedPurchase}
+            onConvertToTransaction={handleConvertToTransaction}
           />
         )}
 

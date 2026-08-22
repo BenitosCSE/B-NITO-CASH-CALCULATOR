@@ -20,10 +20,20 @@ import {
   FileText,
   Download,
   Percent,
-  Sliders
+  Sliders,
+  Fuel,
+  Wrench,
+  ShieldAlert,
+  Sparkles,
+  HelpCircle
 } from 'lucide-react';
 import { Category, DailyWorkLogEntry, Transaction, UserSettings } from '../types';
-import { calculateDetailedMonthEarnings, calculateWorkRates, formatWorkTime } from '../lib/calculations';
+import {
+  calculateDetailedMonthEarnings,
+  calculateVehicleTripCompensation,
+  calculateWorkRates,
+  formatWorkTime
+} from '../lib/calculations';
 
 interface BudgetModuleProps {
   settings: UserSettings;
@@ -49,6 +59,17 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
   const [tripAllowance, setTripAllowance] = useState<number>(settings.tripDailyAllowance || 0);
   const [amortizationKmRate, setAmortizationKmRate] = useState<number>(settings.amortizationRatePerKm || 5.0);
 
+  // Налаштування методики авто
+  const [vehicleValue, setVehicleValue] = useState<number>(settings.vehicleValue ?? 200000);
+  const [vehicleResourceKm, setVehicleResourceKm] = useState<number>(settings.vehicleResourceKm ?? 250000);
+  const [vehicleStartWearKm, setVehicleStartWearKm] = useState<number>(settings.vehicleStartWearKm ?? 10);
+  const [vehicleFuelConsumption, setVehicleFuelConsumption] = useState<number>(settings.vehicleFuelConsumption ?? 9.0);
+  const [vehicleColdKm, setVehicleColdKm] = useState<number>(settings.vehicleColdKm ?? 3.0);
+  const [vehicleColdCoeff, setVehicleColdCoeff] = useState<number>(settings.vehicleColdCoeff ?? 1.5);
+  const [vehicleGasPrice, setVehicleGasPrice] = useState<number>(settings.vehicleGasPrice ?? 58.0);
+  const [vehicleFuelPrice, setVehicleFuelPrice] = useState<number>(settings.vehicleFuelPrice ?? 58.0);
+  const [vehicleRiskCoeff, setVehicleRiskCoeff] = useState<number>(settings.vehicleRiskCoeff ?? 1.5);
+
   // Month navigation for work calendar
   const today = new Date();
   const [viewYear, setViewYear] = useState<number>(today.getFullYear());
@@ -56,8 +77,13 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
 
   // Modals & UI state
   const [isRatesModalOpen, setIsRatesModalOpen] = useState<boolean>(false);
+  const [isVehicleModalOpen, setIsVehicleModalOpen] = useState<boolean>(false);
   const [isCalendarModalOpen, setIsCalendarModalOpen] = useState<boolean>(false);
   const [showEssentialBreakdown, setShowEssentialBreakdown] = useState<boolean>(false);
+
+  // Test Simulator state inside Vehicle Modal
+  const [simKm, setSimKm] = useState<string>('12');
+  const [simMinutes, setSimMinutes] = useState<string>('45');
 
   // Multi-day selection state for work logs
   const [selectedDayNumbers, setSelectedDayNumbers] = useState<number[]>([]);
@@ -71,6 +97,7 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
   const [daySickLeavePercent, setDaySickLeavePercent] = useState<number>(80);
   const [dayTripKm, setDayTripKm] = useState<string>('0');
   const [dayTripHours, setDayTripHours] = useState<string>('0');
+  const [dayTripMinutes, setDayTripMinutes] = useState<string>('0');
   const [dayTripDays, setDayTripDays] = useState<string>('0');
   const [dayTripNote, setDayTripNote] = useState<string>('');
 
@@ -99,10 +126,58 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
       weekendMultiplier: weekendMult,
       sickLeaveDefaultPercent,
       tripDailyAllowance: tripAllowance,
-      amortizationRatePerKm: amortizationKmRate
+      amortizationRatePerKm: amortizationKmRate,
+      vehicleValue,
+      vehicleResourceKm,
+      vehicleStartWearKm,
+      vehicleFuelConsumption,
+      vehicleColdKm,
+      vehicleColdCoeff,
+      vehicleGasPrice,
+      vehicleFuelPrice,
+      vehicleRiskCoeff
     },
     currentMonthStr
   );
+
+  // Live calculation for shift modal
+  const liveTripParsedKm = parseFloat(dayTripKm) || 0;
+  const liveTripParsedMinutes = (parseFloat(dayTripMinutes) || 0) > 0
+    ? (parseFloat(dayTripMinutes) || 0)
+    : ((parseFloat(dayTripHours) || 0) * 60);
+
+  const liveTripCalc = calculateVehicleTripCompensation({
+    monthlySalary: salary,
+    workingDaysInMonth: days,
+    tripMinutes: liveTripParsedMinutes,
+    riskCoeff: vehicleRiskCoeff,
+    fuelConsumptionNorm: vehicleFuelConsumption,
+    coldStartCoeff: vehicleColdCoeff,
+    coldDistanceLimitKm: vehicleColdKm,
+    gasolinePrice: vehicleGasPrice,
+    normalFuelPrice: vehicleFuelPrice,
+    totalDistanceKm: liveTripParsedKm,
+    vehicleValue: vehicleValue,
+    vehicleResourceKm: vehicleResourceKm,
+    coldStartWearKm: vehicleStartWearKm
+  });
+
+  // Simulator live calculation
+  const simCalc = calculateVehicleTripCompensation({
+    monthlySalary: salary,
+    workingDaysInMonth: days,
+    tripMinutes: parseFloat(simMinutes) || 0,
+    riskCoeff: vehicleRiskCoeff,
+    fuelConsumptionNorm: vehicleFuelConsumption,
+    coldStartCoeff: vehicleColdCoeff,
+    coldDistanceLimitKm: vehicleColdKm,
+    gasolinePrice: vehicleGasPrice,
+    normalFuelPrice: vehicleFuelPrice,
+    totalDistanceKm: parseFloat(simKm) || 0,
+    vehicleValue: vehicleValue,
+    vehicleResourceKm: vehicleResourceKm,
+    coldStartWearKm: vehicleStartWearKm
+  });
 
   // Current month expense transactions
   const monthExpenseTx = transactions.filter(
@@ -142,9 +217,34 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
       weekendMultiplier: weekendMult,
       sickLeaveDefaultPercent,
       tripDailyAllowance: tripAllowance,
-      amortizationRatePerKm: amortizationKmRate
+      amortizationRatePerKm: amortizationKmRate,
+      vehicleValue,
+      vehicleResourceKm,
+      vehicleStartWearKm,
+      vehicleFuelConsumption,
+      vehicleColdKm,
+      vehicleColdCoeff,
+      vehicleGasPrice,
+      vehicleFuelPrice,
+      vehicleRiskCoeff
     });
     setIsRatesModalOpen(false);
+  };
+
+  const handleSaveVehicleSettings = () => {
+    onSaveSettings({
+      ...settings,
+      vehicleValue,
+      vehicleResourceKm,
+      vehicleStartWearKm,
+      vehicleFuelConsumption,
+      vehicleColdKm,
+      vehicleColdCoeff,
+      vehicleGasPrice,
+      vehicleFuelPrice,
+      vehicleRiskCoeff
+    });
+    setIsVehicleModalOpen(false);
   };
 
   const handleToggleDaySelection = (dayNum: number, e?: React.MouseEvent) => {
@@ -176,6 +276,7 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
       setDaySickLeavePercent(entry.sickLeavePercent || sickLeaveDefaultPercent);
       setDayTripKm(String(entry.tripKm ?? 0));
       setDayTripHours(String(entry.tripHours ?? 0));
+      setDayTripMinutes(String(entry.tripMinutes ?? (entry.tripHours ? Math.round(entry.tripHours * 60) : 0)));
       setDayTripDays(String(entry.tripDays ?? 0));
       setDayTripNote(entry.tripNote || '');
     } else {
@@ -187,6 +288,7 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
       setDaySickLeavePercent(sickLeaveDefaultPercent);
       setDayTripKm('0');
       setDayTripHours('0');
+      setDayTripMinutes('0');
       setDayTripDays('0');
       setDayTripNote('');
     }
@@ -203,8 +305,27 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
     const parsedWeekend = parseFloat(dayWeekendHours) || 0;
     const parsedAbsence = parseFloat(dayAbsenceHours) || 0;
     const parsedTripKm = parseFloat(dayTripKm) || 0;
-    const parsedTripHours = parseFloat(dayTripHours) || 0;
+    const parsedTripMins = (parseFloat(dayTripMinutes) || 0) > 0
+      ? (parseFloat(dayTripMinutes) || 0)
+      : ((parseFloat(dayTripHours) || 0) * 60);
+    const parsedTripHours = parsedTripMins > 0 ? (parsedTripMins / 60) : (parseFloat(dayTripHours) || 0);
     const parsedTripDays = parseFloat(dayTripDays) || 0;
+
+    const tripCalc = calculateVehicleTripCompensation({
+      monthlySalary: salary,
+      workingDaysInMonth: days,
+      tripMinutes: parsedTripMins,
+      riskCoeff: vehicleRiskCoeff,
+      fuelConsumptionNorm: vehicleFuelConsumption,
+      coldStartCoeff: vehicleColdCoeff,
+      coldDistanceLimitKm: vehicleColdKm,
+      gasolinePrice: vehicleGasPrice,
+      normalFuelPrice: vehicleFuelPrice,
+      totalDistanceKm: parsedTripKm,
+      vehicleValue: vehicleValue,
+      vehicleResourceKm: vehicleResourceKm,
+      coldStartWearKm: vehicleStartWearKm
+    });
 
     selectedDayNumbers.forEach(dayNum => {
       const dateKey = `${currentMonthStr}-${String(dayNum).padStart(2, '0')}`;
@@ -218,8 +339,15 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
         sickLeavePercent: daySickLeavePercent,
         tripKm: parsedTripKm,
         tripHours: parsedTripHours,
+        tripMinutes: parsedTripMins,
         tripDays: parsedTripDays,
-        tripNote: dayTripNote
+        tripNote: dayTripNote,
+        tripCompensationCalculated: tripCalc.cTotal,
+        tripBreakdown: {
+          cTime: tripCalc.cTime,
+          cFuel: tripCalc.cFuel,
+          cWear: tripCalc.cWear
+        }
       };
 
       updatedDetailed[dateKey] = entry;
@@ -254,23 +382,30 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
 
   const handleExportAccountingReport = () => {
     const lines: string[] = [];
-    lines.push(`ЗВІТ АМОРТИЗАЦІЇ ТА ОБЛІКУ РОБОЧОГО ЧАСУ`);
+    lines.push(`ЗВІТ КОМПЕНСАЦІЇ СЛУЖБОВОГО АВТО ТА ОБЛІКУ РОБОЧОГО ЧАСУ`);
     lines.push(`Період: ${monthNamesUa[viewMonth]} ${viewYear}`);
     lines.push(`Дата формування: ${new Date().toLocaleDateString('uk-UA')}`);
     lines.push(`----------------------------------------`);
-    lines.push(`Оклад: ${salary} UAH`);
-    lines.push(`Годинна ставка: ${currentRates.hourlyRate.toFixed(2)} UAH/год`);
-    lines.push(`Тариф амортизації: ${amortizationKmRate} UAH/км`);
-    lines.push(`Коефіцієнт понаднормових: x${overtimeMult}`);
+    lines.push(`МЕТОДИКА РОЗРАХУНКУ: C_total = C_time + C_fuel + C_wear`);
+    lines.push(`• Оклад працівника: ${salary} UAH (${days} роб. дн / ${hours} год)`);
+    lines.push(`• Вартість ТЗ (V): ${vehicleValue.toLocaleString('uk-UA')} UAH | Ресурс (R): ${vehicleResourceKm.toLocaleString('uk-UA')} км`);
+    lines.push(`• Норма пального (N): ${vehicleFuelConsumption} л/100км | Бензин: ${vehicleGasPrice} UAH/л | Штатне: ${vehicleFuelPrice} UAH/л`);
+    lines.push(`• Коефіцієнти: K_risk = ${vehicleRiskCoeff}, K_cold = ${vehicleColdCoeff}, S_cold = ${vehicleColdKm} км, S_start = ${vehicleStartWearKm} км`);
     lines.push(`----------------------------------------`);
     lines.push(`ПІДСУМКИ МІСЯЦЯ:`);
     lines.push(`• Відпрацьовано основних годин: ${detailedEarnings.regularHoursTotal} год (${Math.round(detailedEarnings.regularEarnings)} UAH)`);
     lines.push(`• Понаднормові години: ${detailedEarnings.overtimeHoursTotal} год (+${Math.round(detailedEarnings.overtimeEarnings)} UAH)`);
     lines.push(`• Лікарняні дні: ${detailedEarnings.sickLeaveDaysTotal} дн (+${Math.round(detailedEarnings.sickLeaveEarnings)} UAH)`);
     lines.push(`• Відпрошування/відсутність: ${detailedEarnings.absenceHoursTotal} год (-${Math.round(detailedEarnings.absenceDeduction)} UAH)`);
-    lines.push(`• Загальний кілометраж поїздок: ${detailedEarnings.totalTripKm} км`);
-    lines.push(`• Загальний виплачений дохід амортизації: ${Math.round(detailedEarnings.totalAmortizationEarnings)} UAH`);
-    lines.push(`• РАЗОМ РОЗРАХОВАНИЙ ДОХІД: ${Math.round(detailedEarnings.totalCalculatedEarnings)} UAH`);
+    lines.push(`• Загальний пробіг поїздок: ${detailedEarnings.totalTripKm} км`);
+    lines.push(`• Компенсація робочого часу (C_time): ${detailedEarnings.vehicleTimeEarnings} UAH`);
+    lines.push(`• Компенсація пального (C_fuel): ${detailedEarnings.vehicleFuelEarnings} UAH`);
+    lines.push(`• Компенсація зносу авто (C_wear): ${detailedEarnings.vehicleWearEarnings} UAH`);
+    lines.push(`• РАЗОМ КОМПЕНСАЦІЯ ЗА АВТО (C_total): ${detailedEarnings.totalVehicleCompensation} UAH`);
+    if (detailedEarnings.totalTripAllowanceEarnings > 0) {
+      lines.push(`• Добові за відрядження: ${detailedEarnings.totalTripAllowanceEarnings} UAH`);
+    }
+    lines.push(`• ЗАГАЛЬНИЙ РОЗРАХОВАНИЙ ДОХІД ДО ВИПЛАТИ: ${Math.round(detailedEarnings.totalCalculatedEarnings)} UAH`);
     lines.push(`----------------------------------------`);
     lines.push(`ДЕТАЛІЗАЦІЯ СЛУЖБОВИХ ПОЇЗДОК ДЛЯ БУХГАЛТЕРІЇ:`);
 
@@ -278,7 +413,11 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
       lines.push(`Службових поїздок у цьому місяці не зафіксовано.`);
     } else {
       detailedEarnings.tripEntries.forEach(entry => {
-        lines.push(`Дата: ${entry.date} | Пробіг: ${entry.tripKm || 0} км | Час: ${entry.tripHours || 0} год | Примітка: ${entry.tripNote || '—'}`);
+        const bk = entry.tripBreakdown || { cTime: 0, cFuel: 0, cWear: 0 };
+        const total = entry.tripCompensationCalculated || (bk.cTime + bk.cFuel + bk.cWear);
+        lines.push(
+          `[${entry.date}] Пробіг: ${entry.tripKm || 0} км | Час: ${entry.tripMinutes || 0} хв | Час: ${bk.cTime} ₴, Пальне: ${bk.cFuel} ₴, Знос: ${bk.cWear} ₴ => Разом: ${total} ₴ | Мета: ${entry.tripNote || '—'}`
+        );
       });
     }
 
@@ -287,7 +426,7 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Accounting_Report_${currentMonthStr}.txt`;
+    link.download = `Accounting_Vehicle_Report_${currentMonthStr}.txt`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -373,9 +512,12 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
             </div>
 
             <div className="p-2.5 bg-zinc-900/60 rounded-2xl border border-zinc-800">
-              <span className="text-[10px] text-zinc-500 block font-medium">Амортизація авто</span>
-              <div className="text-sm font-extrabold text-blue-400 mt-0.5">
-                {amortizationKmRate} ₴/км
+              <span className="text-[10px] text-zinc-500 block font-medium">Компенсація авто (C_total)</span>
+              <div className="text-xs font-extrabold text-blue-400 mt-0.5">
+                Час + Пальне + Знос
+              </div>
+              <div className="text-[10px] text-zinc-400 mt-0.5">
+                V: {(vehicleValue/1000).toFixed(0)}k | R: {(vehicleResourceKm/1000).toFixed(0)}k | N: {vehicleFuelConsumption}л
               </div>
             </div>
 
@@ -428,12 +570,12 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
             </div>
 
             <div className="p-2 bg-zinc-900/80 rounded-xl border border-zinc-800">
-              <span className="text-[10px] text-zinc-400 block">Відрядження & Амортизація</span>
+              <span className="text-[10px] text-zinc-400 block">Службове авто ({detailedEarnings.totalTripKm} км)</span>
               <span className="text-xs font-bold text-blue-400">
-                {detailedEarnings.totalTripKm} км / {detailedEarnings.totalTripHours}г
+                +{detailedEarnings.totalVehicleCompensation.toLocaleString('uk-UA')} ₴
               </span>
-              <div className="text-[10px] text-blue-300 font-semibold mt-0.5">
-                +{Math.round(detailedEarnings.totalAmortizationEarnings).toLocaleString('uk-UA')} ₴
+              <div className="text-[9px] text-zinc-400 mt-0.5 leading-tight">
+                Час: {detailedEarnings.vehicleTimeEarnings}₴ | Пал: {detailedEarnings.vehicleFuelEarnings}₴ | Знос: {detailedEarnings.vehicleWearEarnings}₴
               </div>
             </div>
 
@@ -669,18 +811,26 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Амортизація авто (грн / км):
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  value={amortizationKmRate}
-                  onChange={e => setAmortizationKmRate(parseFloat(e.target.value) || 5.0)}
-                  className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white font-bold focus:border-orange-500"
-                  placeholder="5.0"
-                />
+              <div className="p-3 bg-blue-950/30 border border-blue-500/30 rounded-2xl flex items-center justify-between">
+                <div>
+                  <label className="block text-xs font-bold text-blue-300">
+                    Компенсація авто (за методикою)
+                  </label>
+                  <p className="text-[10px] text-zinc-400 mt-0.5">
+                    Формула C_total = C_time + C_fuel + C_wear
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsRatesModalOpen(false);
+                    setIsVehicleModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
+                >
+                  <Car className="w-3.5 h-3.5" />
+                  Налаштувати формулу
+                </button>
               </div>
             </div>
 
@@ -697,6 +847,287 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
               >
                 <Save className="w-4 h-4" />
                 Зберегти налаштування
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 1.5: Flexible Vehicle Compensation Methodology & Configurator */}
+      {isVehicleModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 animate-fade-in">
+          <div className="bg-zinc-950 border border-blue-500/40 rounded-3xl p-5 sm:p-6 max-w-3xl w-full max-h-[92vh] overflow-y-auto space-y-5 shadow-2xl">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Car className="w-5 h-5 text-blue-400" />
+                  Методика та налаштування компенсації за службове авто
+                </h3>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Гнучкий розрахунок: <span className="font-mono text-blue-300">C_total = C_time + C_fuel + C_wear</span>
+                </p>
+              </div>
+              <button
+                onClick={() => setIsVehicleModalOpen(false)}
+                className="p-1.5 text-zinc-400 hover:text-white rounded-xl bg-zinc-900 border border-zinc-800"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Formula Block 1: Working Time */}
+            <div className="p-4 rounded-2xl bg-blue-950/20 border border-blue-500/20 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-blue-400" />
+                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                    Блок 1. Робочий час та суміщення посад (C_time)
+                  </h4>
+                </div>
+                <span className="text-[10px] font-mono text-blue-300 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/30">
+                  C_time = (W / (D × 8 × 60)) × T × (K_risk − 1)
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Оклад вже покриває штатний час зміни. Компенсується лише <strong>надбавка понад оклад</strong>: надбавка 50% при K_risk=1.5 за суміщення обов'язків водія-експедитора та підвищену відповідальність (ст. 1187 ЦКУ).
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+                    Тарифна ставка працівника (хвилина):
+                  </label>
+                  <div className="px-3 py-2 bg-zinc-900/90 rounded-xl border border-zinc-800 text-xs font-bold text-blue-300">
+                    {(salary / (days * 8 * 60)).toFixed(2)} ₴/хв (оклад {salary.toLocaleString('uk-UA')} ₴ / {days}дн)
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+                    Коефіцієнт суміщення та ризику (K_risk):
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={vehicleRiskCoeff}
+                    onChange={e => setVehicleRiskCoeff(parseFloat(e.target.value) || 1.0)}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:border-blue-500"
+                    placeholder="1.5"
+                  />
+                  <span className="text-[10px] text-zinc-500 mt-0.5 block">Рекомендовано: 1.5</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Formula Block 2: Fuel Consumption */}
+            <div className="p-4 rounded-2xl bg-amber-950/20 border border-amber-500/20 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Fuel className="w-4 h-4 text-amber-400" />
+                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                    Блок 2. Витрати пального та прогрів (C_fuel)
+                  </h4>
+                </div>
+                <span className="text-[10px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/30">
+                  C_fuel = (N·K_cold/100 × S_cold × P_benz) + (N/100 × S_norm × P_norm)
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Відокремлює перші кілометри холодного пуску двигуна на збагаченій суміші ($S_cold$ км за ціною бензину $P_benz$) від основного маршового режиму ($S_norm$ км за ціною штатного пального/газу $P_norm$).
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+                    Норма витрати (N, л/100км):
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={vehicleFuelConsumption}
+                    onChange={e => setVehicleFuelConsumption(parseFloat(e.target.value) || 0)}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:border-amber-500"
+                    placeholder="9.0"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+                    Прогрів км (S_cold):
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={vehicleColdKm}
+                    onChange={e => setVehicleColdKm(parseFloat(e.target.value) || 0)}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:border-amber-500"
+                    placeholder="3.0"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+                    Ціна бензину (P_benz, ₴/л):
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    value={vehicleGasPrice}
+                    onChange={e => setVehicleGasPrice(parseFloat(e.target.value) || 0)}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:border-amber-500"
+                    placeholder="58"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+                    Ціна пального (P_norm, ₴/л):
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    value={vehicleFuelPrice}
+                    onChange={e => setVehicleFuelPrice(parseFloat(e.target.value) || 0)}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:border-amber-500"
+                    placeholder="58"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Formula Block 3: Linear Wear & Start Wear */}
+            <div className="p-4 rounded-2xl bg-purple-950/20 border border-purple-500/20 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Wrench className="w-4 h-4 text-purple-400" />
+                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                    Блок 3. Лінійна амортизація та еквівалентний знос (C_wear)
+                  </h4>
+                </div>
+                <span className="text-[10px] font-mono text-purple-300 bg-purple-500/10 px-2 py-0.5 rounded border border-purple-500/30">
+                  C_wear = (V / R) × (S_total + S_start)
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Розраховує знос автомобіля від пробігу плюс додає кілометровий еквівалент зносу від кожного холодного запуску двигуна ($S_start$ км).
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+                    Ринкова вартість авто (V, грн):
+                  </label>
+                  <input
+                    type="number"
+                    step="10000"
+                    value={vehicleValue}
+                    onChange={e => setVehicleValue(parseFloat(e.target.value) || 0)}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:border-purple-500"
+                    placeholder="200000"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+                    Ресурс до капремонту (R, км):
+                  </label>
+                  <input
+                    type="number"
+                    step="10000"
+                    value={vehicleResourceKm}
+                    onChange={e => setVehicleResourceKm(parseFloat(e.target.value) || 1)}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:border-purple-500"
+                    placeholder="250000"
+                  />
+                  <span className="text-[10px] text-zinc-500 mt-0.5 block">
+                    Знос: {(vehicleValue / (vehicleResourceKm || 1)).toFixed(2)} ₴/км
+                  </span>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-300 mb-1">
+                    Еквівалент пуску (S_start, км):
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    value={vehicleStartWearKm}
+                    onChange={e => setVehicleStartWearKm(parseFloat(e.target.value) || 0)}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:border-purple-500"
+                    placeholder="10"
+                  />
+                  <span className="text-[10px] text-zinc-500 mt-0.5 block">Рекомендовано: 10 км</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Sandbox Live Simulator */}
+            <div className="p-4 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-emerald-400" />
+                <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                  Інтерактивний тестовий підбір & Симулятор поїздки
+                </h4>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    Тестова дистанція поїздки (км):
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={simKm}
+                    onChange={e => setSimKm(e.target.value)}
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:border-emerald-500"
+                    placeholder="12"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    Тестовий час у дорозі (хв):
+                  </label>
+                  <input
+                    type="number"
+                    step="5"
+                    value={simMinutes}
+                    onChange={e => setSimMinutes(e.target.value)}
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:border-emerald-500"
+                    placeholder="45"
+                  />
+                </div>
+              </div>
+
+              {/* Simulator Results Pill */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs">
+                <div className="p-2.5 rounded-xl bg-blue-950/40 border border-blue-500/30">
+                  <span className="text-[10px] text-blue-300 block">1. Час (C_time)</span>
+                  <span className="text-sm font-extrabold text-white">{simCalc.cTime} ₴</span>
+                  <span className="text-[9px] text-zinc-400 block mt-0.5">({simMinutes}хв × K{vehicleRiskCoeff})</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-500/30">
+                  <span className="text-[10px] text-amber-300 block">2. Пальне (C_fuel)</span>
+                  <span className="text-sm font-extrabold text-white">{simCalc.cFuel} ₴</span>
+                  <span className="text-[9px] text-zinc-400 block mt-0.5">({simCalc.sCold}км прогр + {simCalc.sNorm}км марш)</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-purple-950/40 border border-purple-500/30">
+                  <span className="text-[10px] text-purple-300 block">3. Знос (C_wear)</span>
+                  <span className="text-sm font-extrabold text-white">{simCalc.cWear} ₴</span>
+                  <span className="text-[9px] text-zinc-400 block mt-0.5">({parseFloat(simKm)||0} + {vehicleStartWearKm} екв. км)</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-emerald-950/40 border border-emerald-500/40 flex flex-col justify-center">
+                  <span className="text-[10px] text-emerald-300 font-bold block">Всього (C_total)</span>
+                  <span className="text-base font-extrabold text-emerald-400">{simCalc.cTotal} ₴</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Actions */}
+            <div className="flex justify-end gap-2 pt-3 border-t border-zinc-800">
+              <button
+                onClick={() => setIsVehicleModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-300 hover:text-white text-xs font-semibold"
+              >
+                Закрити
+              </button>
+              <button
+                onClick={handleSaveVehicleSettings}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-blue-500/25"
+              >
+                <Save className="w-4 h-4" />
+                Зберегти параметри авто
               </button>
             </div>
           </div>
@@ -1005,7 +1436,7 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-xs font-bold text-blue-400">
                       <Car className="w-4 h-4" />
-                      <span>Службова поїздка / Відрядження / Амортизація авто</span>
+                      <span>Службова поїздка / Компенсація авто (C_total = C_time + C_fuel + C_wear)</span>
                     </div>
                     {tripAllowance > 0 && (
                       <span className="text-[10px] text-blue-300 bg-blue-500/20 px-2 py-0.5 rounded">
@@ -1017,30 +1448,37 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-zinc-400 mb-1">
-                        Кілометраж (км):
+                        Пробіг поїздки (км):
                       </label>
                       <input
                         type="number"
                         step="0.1"
                         value={dayTripKm}
                         onChange={e => setDayTripKm(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white font-bold"
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white font-bold focus:border-blue-500"
                         placeholder="0.0"
                       />
                     </div>
 
                     <div>
                       <label className="block text-xs font-medium text-zinc-400 mb-1">
-                        Час у дорозі (год):
+                        Час у дорозі (хв):
                       </label>
                       <input
                         type="number"
-                        step="0.1"
-                        value={dayTripHours}
-                        onChange={e => setDayTripHours(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white font-bold"
-                        placeholder="0.0"
+                        step="5"
+                        value={dayTripMinutes}
+                        onChange={e => {
+                          setDayTripMinutes(e.target.value);
+                          const m = parseFloat(e.target.value) || 0;
+                          setDayTripHours(m > 0 ? (m / 60).toFixed(1) : '0');
+                        }}
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white font-bold focus:border-blue-500"
+                        placeholder="0 хв"
                       />
+                      <span className="text-[10px] text-zinc-500 mt-0.5 block">
+                        ~{((parseFloat(dayTripMinutes)||0) / 60).toFixed(1)} год
+                      </span>
                     </div>
 
                     <div>
@@ -1052,11 +1490,46 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
                         step="1"
                         value={dayTripDays}
                         onChange={e => setDayTripDays(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white font-bold"
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white font-bold focus:border-blue-500"
                         placeholder="0"
                       />
                     </div>
                   </div>
+
+                  {/* Live Calculation Preview when trip data entered */}
+                  {(liveTripParsedKm > 0 || liveTripParsedMinutes > 0) && (
+                    <div className="p-3 rounded-2xl bg-blue-950/30 border border-blue-500/30 space-y-2 animate-fade-in text-xs">
+                      <div className="flex items-center justify-between text-blue-300 font-bold border-b border-blue-500/20 pb-1.5">
+                        <span className="flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+                          Розрахунок компенсації за поїздку:
+                        </span>
+                        <span className="text-sm font-extrabold text-white">
+                          Разом: {liveTripCalc.cTotal} ₴
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-[11px]">
+                        <div className="p-2 rounded-xl bg-zinc-900/80 border border-zinc-800">
+                          <span className="text-[10px] text-blue-400 block font-semibold">1. Робочий час</span>
+                          <div className="text-xs font-extrabold text-white mt-0.5">{liveTripCalc.cTime} ₴</div>
+                          <span className="text-[9px] text-zinc-500 block">({liveTripParsedMinutes}хв × K{vehicleRiskCoeff})</span>
+                        </div>
+
+                        <div className="p-2 rounded-xl bg-zinc-900/80 border border-zinc-800">
+                          <span className="text-[10px] text-amber-400 block font-semibold">2. Пальне</span>
+                          <div className="text-xs font-extrabold text-white mt-0.5">{liveTripCalc.cFuel} ₴</div>
+                          <span className="text-[9px] text-zinc-500 block">({liveTripCalc.sCold}км прогр + {liveTripCalc.sNorm}км марш)</span>
+                        </div>
+
+                        <div className="p-2 rounded-xl bg-zinc-900/80 border border-zinc-800">
+                          <span className="text-[10px] text-purple-400 block font-semibold">3. Знос авто</span>
+                          <div className="text-xs font-extrabold text-white mt-0.5">{liveTripCalc.cWear} ₴</div>
+                          <span className="text-[9px] text-zinc-500 block">({liveTripParsedKm} + {vehicleStartWearKm}км пуск)</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-xs font-medium text-zinc-400 mb-1">
@@ -1066,7 +1539,7 @@ export const BudgetModule: React.FC<BudgetModuleProps> = ({
                       type="text"
                       value={dayTripNote}
                       onChange={e => setDayTripNote(e.target.value)}
-                      className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:border-blue-500"
                       placeholder="Доставка обладнання / Виїзд на філію"
                     />
                   </div>
